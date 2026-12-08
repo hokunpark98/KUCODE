@@ -1,0 +1,11 @@
+services:
+  backend:
+    environment:
+      FEATURE_LOOKUP_LEIDEN_SNAPSHOT: /run/kucode-feature-lookup/leiden.json
+    volumes:
+      - type: bind
+        source: ${LEIDEN_RELEASE:?Set LEIDEN_RELEASE to the directory containing leiden.json}/leiden.json
+        target: /run/kucode-feature-lookup/leiden.json
+        read_only: true
+        bind:
+          create_host_path: false

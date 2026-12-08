@@ -6,6 +6,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "account.User"
 ROOT_URLCONF = "scoring.tests.urls"
 MIDDLEWARE = []
+FEATURE_LOOKUP_SNAPSHOT = ""
+FEATURE_LOOKUP_LEIDEN_SNAPSHOT = ""
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 INSTALLED_APPS = [

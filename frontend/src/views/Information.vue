@@ -296,7 +296,7 @@
       <div class="title">
         {{titles}}
       </div>
-      <InformationCourse v-show="$route.path === '/info/course'" :postss="courseFilteredPosts"></InformationCourse>
+      <InformationCourse v-show="$route.path === '/info/course'" :postss="courseFilteredPosts" @courses-changed="reloadCourses"></InformationCourse>
       <InformationStudent v-show="$route.path === '/info/students'" :postss="studentsFilteredPosts"></InformationStudent>
       <InformationRepos v-show="$route.path === '/info/repos'" :postss="repoPosts"></InformationRepos>
     </div>
@@ -438,6 +438,11 @@ export default {
         })
       }
     },
+    reloadCourses() {
+      this.coursePosts = []
+      this.studentsPosts = []
+      this.setInit()
+    },
     yearbtnclick() {
       this.yearDropped = !this.yearDropped
     },
@@ -526,6 +531,7 @@ export default {
           newData.course_name = element.name
           newData.course_id = element.course_id
           newData.prof = element.prof
+          newData.ta = element.ta
           newData.students = element.student_count
           newData.commit = element.total_commits
           newData.pr = element.total_prs

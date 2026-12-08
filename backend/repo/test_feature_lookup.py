@@ -96,6 +96,20 @@ class RepositoryFeatureTests(TestCase):
         self.assertEqual(evidence['studentLineShare'], 0.5)
         self.assertTrue(evidence['needsReview'])
 
+    def test_leiden_default_and_explicit_legacy_lookup_use_separate_snapshots(self):
+        leiden = feature_snapshot()
+        leiden['dictionaries'] = {'spec_leiden': leiden['dictionaries']['spec_hierarchical']}
+        leiden_path = self.snapshot_path.with_name('leiden.json')
+        leiden_path.write_text(json.dumps(leiden), encoding='utf-8')
+
+        with override_settings(FEATURE_LOOKUP_LEIDEN_SNAPSHOT=str(leiden_path)):
+            response = self.get({'repo_id': '42'})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['dictionary'], 'spec_leiden')
+            legacy = self.get({'repo_id': '42', 'dictionary': 'spec_umap_hdbscan'})
+            self.assertEqual(legacy.status_code, 200)
+            self.assertEqual(legacy.json()['dictionary'], 'spec_umap_hdbscan')
+
     def test_contribution_scope_uses_verified_student_and_intersects_repo(self):
         for query in ({}, {'repo_id': '42', 'scope': 'contributed'}, {'repo_id': '42', 'student_id': 'student-a'}):
             with self.subTest(query=query):

@@ -48,7 +48,7 @@
               </div>
             </label>
             <p class="err-msg">{{this.ValidationItem.file}}</p>
-            <input type="file" name="file" id="file" v-on:change="selectFile" accept=".xlsx, xls, .csv" />
+            <input type="file" name="file" id="file" v-on:change="selectFile" accept=".xlsx, .xls, .csv" />
           </div>
           <div class="import-container">
             <p class="uploaded-file">Selected File Name</p>
@@ -58,6 +58,29 @@
         <div class="pannel-footer">
           <div class="cancel-btn" v-on:click="closeImportDialog"> 취소 </div>
           <div class="accept-btn" v-on:click="fileUpload"> 확인 </div>
+        </div>
+      </div>
+    </div>
+    <div class="import-overlay" v-if="editTarget" v-on:click="closeEditDialog">
+      <div class="pannel-container edit-pannel" :class="{pannelblock : pannelLoading === true}" @click.stop >
+        <pulse-loader class="loader" :loading="pannelLoading" v-bind:color="'#910024'" :size="'15px'"></pulse-loader>
+        <div class="pannel-top">
+          <div class="text">Edit Course</div>
+          <div class="exit-svg" v-on:click="closeEditDialog">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M11.9498 13.364C12.3403 13.7545 12.9734 13.7545 13.364 13.364C13.7545 12.9734 13.7545 12.3403 13.364 11.9497L8.41424 7.00002L13.364 2.05031C13.7545 1.65978 13.7545 1.02662 13.364 0.636092C12.9734 0.245567 12.3403 0.245567 11.9497 0.636092L7.00003 5.5858L2.05026 0.636033C1.65973 0.245508 1.02657 0.245509 0.636045 0.636033C0.24552 1.02656 0.24552 1.65972 0.636045 2.05025L5.58582 7.00002L0.636033 11.9498C0.245508 12.3403 0.245509 12.9735 0.636033 13.364C1.02656 13.7545 1.65972 13.7545 2.05025 13.364L7.00003 8.41423L11.9498 13.364Z" fill="#262626"/>
+            </svg>
+          </div>
+        </div>
+        <div class="pannel-body">
+          <div class="import-container" v-for="field in editFields" :key="field.key">
+            <label class="field-label" :for="'edit-' + field.key">{{field.label}}</label>
+            <input class="input-for-import" v-model="editItem[field.key]" type="text" :id="'edit-' + field.key" :placeholder="field.placeholder || field.label" />
+          </div>
+        </div>
+        <div class="pannel-footer">
+          <div class="cancel-btn" v-on:click="closeEditDialog"> 취소 </div>
+          <div class="accept-btn" v-on:click="submitEdit"> 저장 </div>
         </div>
       </div>
     </div>
@@ -91,7 +114,19 @@
     <div class="contents-box">
       <div class="table">
         <table class="table-over" style="table-layout: fixed"> 
-          <thead class="table-header-wrapper"><th class="table-header" v-for="item in header" v-bind:style="{width: tablewidth(item[1])}">{{item[0]}}</th></thead>
+          <thead class="table-header-wrapper">
+            <tr>
+              <th v-for="item in header" :key="item[0]" class="table-header" scope="col"
+                  :style="{width: item[1]}" :aria-sort="item[2] === sortKey ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined">
+                <button v-if="item[2]" type="button" class="course-sort"
+                        :title="item[0] + ' 기준 ' + (item[2] === sortKey && sortDirection === 'asc' ? '내림차순' : '오름차순')"
+                        @click="sortBy(item[2])">
+                  <span>{{ item[0] }}</span><span class="sort-indicator" aria-hidden="true">{{ item[2] === sortKey ? (sortDirection === 'asc' ? '↑' : '↓') : '↕' }}</span>
+                </button>
+                <span v-else>{{ item[0] }}</span>
+              </th>
+            </tr>
+          </thead>
           <tbody>
             <tr v-for="item in filteredPosts" class="table-row">
               <!-- {{item}} -->
@@ -105,6 +140,10 @@
               <td>{{item.issue}}</td>
               <td>{{item.stars}}</td>
               <td>{{item.num_repos}}</td>
+              <td class="row-actions">
+                <span class="row-action-btn" v-on:click="openEditDialog(item)">수정</span>
+                <span class="row-action-btn delete" v-on:click="deleteCourse(item)">삭제</span>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -151,8 +190,13 @@
 </template>
 
 <script>
-import {getCourseInfo, postCourseUpload} from '@/api.js'
+import {getCourseInfo, postCourseUpload, postCourseUpdate, postCourseDelete} from '@/api.js'
 import * as XLSX from 'xlsx';
+const courseCollator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
+const courseNumbers = new Set(['students','commit','pr','issue','stars','num_repos']);
+const termOrder = (a, b) => (Number(a.year) || -1) - (Number(b.year) || -1) ||
+  (Number(a.semester) || 0) - (Number(b.semester) || 0);
+const numberValue = v => Number.isFinite(Number(v)) ? Number(v) : 0;
 export default {
   name: 'InformationCourse',
   props: ["postss"],
@@ -163,20 +207,26 @@ export default {
       searchField: '',
       selectedFile: null,
       pannelLoading: false,
-      posts: [],
-      sclicedPosts: [],
+      sortKey: 'term',
+      sortDirection: 'desc',
       currentPage: 1,
       postsPerPage: 10,
-      header : [['개설학기', '9%'], 
-                ['과목명', '14%'], 
-                ['학수번호', '11%'], 
-                ['지도교수', '11%'], 
-                ['수강생', '11%'],
-                ['Commit', '11%'], 
-                ['PR', '11%'], 
-                ['Issue', '11%'],
-                ['Star', '11%'], 
-                ['Repos', '11%']],
+      header: [
+        ['개설학기','7%','term'], ['과목명','14%','course_name'], ['학수번호','11%','course_id'],
+        ['지도교수','10%','prof'], ['수강생','7%','students'], ['Commit','8%','commit'],
+        ['PR','7%','pr'], ['Issue','7%','issue'], ['Star','7%','stars'], ['Repos','7%','num_repos'],
+        ['관리','15%',null],
+      ],
+      editTarget: null,
+      editItem: {},
+      editFields: [
+        { key: 'course_id', label: '학수번호' },
+        { key: 'year', label: '연도' },
+        { key: 'semester', label: '학기' },
+        { key: 'name', label: '과목명' },
+        { key: 'prof', label: '교수' },
+        { key: 'ta', label: '조교' },
+      ],
       importItem: {
         course_id: '',
         year: '',
@@ -198,22 +248,31 @@ export default {
     };
   },
   computed: {
-    filteredPosts() {
-      if (this.searchField.trim() === '') {
-        return this.sclicedPosts;
-      }
-      // 아래 데이터가 검색됨
-      return this.sclicedPosts.filter(item =>
-        item.course_name.toLowerCase().includes(this.searchField.toLowerCase()) ||
-        item.course_id.toLowerCase().includes(this.searchField.toLowerCase()) ||
-        item.prof.toLowerCase().includes(this.searchField.toLowerCase())
+    sortedPosts() {
+      const search = this.searchField.trim().toLowerCase();
+      const rows = (this.postss || []).filter(row => !search ||
+        [row.course_name, row.course_id, row.prof].some(v => String(v ?? '').toLowerCase().includes(search))
       );
+      const direction = this.sortDirection === 'asc' ? 1 : -1;
+      return rows.sort((a, b) => {
+        let order;
+        if (this.sortKey === 'term') order = termOrder(a, b);
+        else if (courseNumbers.has(this.sortKey)) order = numberValue(a[this.sortKey]) - numberValue(b[this.sortKey]);
+        else order = courseCollator.compare(String(a[this.sortKey] ?? ''), String(b[this.sortKey] ?? ''));
+        return direction * order || -termOrder(a, b) ||
+          numberValue(b.commit) - numberValue(a.commit) ||
+          courseCollator.compare(String(a.course_id ?? ''), String(b.course_id ?? ''));
+      });
+    },
+    filteredPosts() {
+      const start = (this.currentPage - 1) * this.postsPerPage;
+      return this.sortedPosts.slice(start, start + this.postsPerPage);
     },
     totalPages() {
-      return Math.ceil(this.postss.length / this.postsPerPage);
+      return Math.max(1, Math.ceil(this.sortedPosts.length / this.postsPerPage));
     },
     totalPagesPerList() {
-      return  Math.floor(Math.ceil(this.postss.length / this.postsPerPage) / 10) + 1;
+      return Math.ceil(this.totalPages / 10);
     },
     prevPageDisabled() {
       return Math.floor((this.currentPage - 1) / 10) === 0
@@ -239,20 +298,20 @@ export default {
   },
   methods: {
     performSearch() {
-      this.slicingforall();
+      this.changePageforAll(1);
+    },
+    sortBy(key) {
+      this.sortDirection = this.sortKey === key && this.sortDirection === 'asc' ? 'desc' : 'asc';
+      this.sortKey = key;
+      this.changePageforAll(1);
     },
     changePageforAll(page) {
-      let toPage = 0
-      if (page < 1) {
-        toPage = 1;  
-      } else if (page > this.totalPages) {
-        toPage = this.totalPages;
-      } else {
-        toPage = page;
-      }
-      const query = { ...this.$route.query, page: toPage };
-      this.$router.replace({ path: this.$route.path, query: query });
+      const toPage = Math.min(this.totalPages, Math.max(1, page));
       this.currentPage = toPage;
+      if (String(this.$route.query.page) !== String(toPage)) {
+        const query = { ...this.$route.query, page: toPage };
+        this.$router.replace({ path: this.$route.path, query });
+      }
     },
     firstPageforAll() {
       if (this.currentPage > 1) {
@@ -261,7 +320,7 @@ export default {
     },
     prevPageforAll() {
       if (this.currentPage > 1) {
-        this.changePageforAll(Math.floor((this.currentPage - 1) / 10));
+        this.changePageforAll(Math.floor((this.currentPage - 1) / 10) * 10);
       }
     },
     nextPageforAll() {
@@ -275,17 +334,18 @@ export default {
       }
     },
     selectFile(e) {
-      this.selectedFile = e.target.files[0];
-      this.selectedFileName = this.selectedFile.name
-      console.log(this.selectedFile)
+      this.selectedFile = e.target.files[0] || null;
+      this.selectedFileName = this.selectedFile ? this.selectedFile.name : ''
+      this.ValidationItem.file = ''
+      const guess = this.selectedFileName.match(/^v?(20\d{2}|\d{2})([12])r?([a-z]{2,8}\d{3})[-_ ]?(\d{2})(?=[-_.\s]|$)/i)
+      if (guess) {
+        if (!this.importItem.course_id) this.importItem.course_id = guess[3].toUpperCase() + '-' + guess[4]
+        if (!this.importItem.year) this.importItem.year = guess[1].length === 2 ? '20' + guess[1] : guess[1]
+        if (!this.importItem.semester) this.importItem.semester = guess[2]
+      }
     },
     toggle() {
       this.showTable = !this.showTable;
-    },
-    slicingforall() {
-      const start = (this.currentPage - 1) * this.postsPerPage;
-      const end = start + this.postsPerPage;
-      this.sclicedPosts = this.yearandCommitSort(this.posts.slice(start, end));
     },
     checkInput() {
       let onormore = false;
@@ -309,12 +369,8 @@ export default {
         this.ValidationItem.prof = 'The Professor Name is required.'
         onormore = true
       }
-      if(this.importItem.ta === '') {
-        this.ValidationItem.ta = 'The TA Name is required.'
-        onormore = true
-      }
       if(!this.selectedFile) {
-        this.ValidationItem.file = 'The TA Name is required.'
+        this.ValidationItem.file = 'The Student File is required.'
         this.selectedFileName = ''
         onormore = true
       } else {
@@ -359,118 +415,156 @@ export default {
     tablewidth(length) {
       return length
     },
-    fileUpload() {
-      if (this.checkInput()) {
+    async fileUpload() {
+      if (this.pannelLoading || this.checkInput()) {
         return;
       }
       this.pannelLoading = true
-      const reader = new FileReader();
-      
-      reader.onload = async (e) => {
-        console.log(e)
-        const data = new Uint8Array(e.target.result);
-        const workbook = XLSX.read(data, { type: 'array' });
-        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-        const sheetData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
-        const importDetails = [
-          this.importItem.course_id,
-          this.importItem.year,
-          this.importItem.semester,
-          this.importItem.course_name,
-          this.importItem.prof,
-          this.importItem.ta,
-        ];
-        sheetData.unshift(importDetails);
-
-        // Convert back to worksheet and workbook
-        const newWorksheet = XLSX.utils.aoa_to_sheet(sheetData);
-        const newWorkbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(newWorkbook, newWorksheet, 'Sheet1');
-
-        // Write the new workbook to a blob
-        const newExcelBuffer = XLSX.write(newWorkbook, { bookType: 'xlsx', type: 'array' });
-        const newFile = new Blob([newExcelBuffer], { type: 'application/octet-stream' });
-
-        // Prepare the form data for upload
-        const formData = new FormData();
-        formData.append('file', newFile, 'modified_import.xlsx');
-        formData.append('course_id', this.importItem.course_id);
-        formData.append('year', this.importItem.year);
-        formData.append('semester', this.importItem.semester);
-        formData.append('name', this.importItem.course_name);
-        formData.append('prof', this.importItem.prof);
-        formData.append('ta', this.importItem.ta);
-        postCourseUpload(formData).then(response => {
-          this.closeImportDialog()
-        }).catch(e => {
-          console.error('Error Uploading file:', error);
-          this.pannelLoading = false
-        })
-      };
-      reader.readAsArrayBuffer(this.selectedFile);
+      const item = Object.fromEntries(
+        Object.entries(this.importItem).map(([key, value]) => [key, String(value).trim()])
+      );
+      const formData = new FormData()
+      Object.entries(item).forEach(([key, value]) => formData.append(key === 'course_name' ? 'name' : key, value))
+      try {
+        if (/\.xlsx$/i.test(this.selectedFile.name)) {
+          formData.append('file', this.selectedFile)
+          formData.append('raw_file', '1')
+        } else {
+          const workbook = XLSX.read(new Uint8Array(await this.selectedFile.arrayBuffer()), { type: 'array' })
+          const data = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1 })
+          data.unshift([item.course_id, item.year, item.semester, item.course_name, item.prof, item.ta])
+          const converted = XLSX.utils.book_new()
+          XLSX.utils.book_append_sheet(converted, XLSX.utils.aoa_to_sheet(data), 'Sheet1')
+          formData.append('file', new Blob([XLSX.write(converted, { bookType: 'xlsx', type: 'array' })]), 'modified_import.xlsx')
+        }
+        const { data } = await postCourseUpload(formData)
+        const skipped = data.missing_rows || []
+        if (skipped.length || data.conflicts) {
+          alert('등록 완료. 누락/형식 오류 행: ' + (skipped.join(', ') || '없음') +
+                ' / 기존 GitHub ID와 충돌한 행: ' + (data.conflicts || 0) + '개')
+        }
+        this.pannelLoading = false
+        this.closeImportDialog()
+        this.$emit('courses-changed')
+      } catch (error) {
+        this.pannelLoading = false
+        alert('과목 추가에 실패했습니다: ' + (error.response?.data?.message || error.message))
+      }
+    },
+    courseKey(item) {
+      return { course_id: item.course_id, year: item.year, semester: item.semester }
+    },
+    openEditDialog(item) {
+      this.editTarget = item
+      this.editItem = {
+        course_id: item.course_id ?? '',
+        year: item.year ?? '',
+        semester: item.semester ?? '',
+        name: item.course_name ?? '',
+        prof: item.prof ?? '',
+        ta: item.ta ?? '',
+      }
+    },
+    closeEditDialog() {
+      if (this.pannelLoading) return;
+      this.editTarget = null
+      this.editItem = {}
+    },
+    submitEdit() {
+      if (this.pannelLoading) return;
+      const item = Object.fromEntries(
+        Object.entries(this.editItem).map(([key, value]) => [key, String(value ?? '').trim()])
+      );
+      if (!item.course_id || !item.year || !item.semester || !item.name || !item.prof) {
+        alert('학수번호, 연도, 학기, 과목명, 교수는 비워둘 수 없습니다.')
+        return;
+      }
+      this.pannelLoading = true
+      postCourseUpdate({
+        ...this.courseKey(this.editTarget),
+        new_course_id: item.course_id,
+        new_year: item.year,
+        new_semester: item.semester,
+        name: item.name,
+        prof: item.prof,
+        ta: item.ta,
+      }).then(() => {
+        this.pannelLoading = false
+        this.closeEditDialog()
+        this.$emit('courses-changed')
+      }).catch(error => {
+        this.pannelLoading = false
+        alert(`과목 수정에 실패했습니다: ${error.response?.data?.message || error.message}`)
+      })
+    },
+    deleteCourse(item) {
+      if (this.pannelLoading) return;
+      const label = `${item.yearandsemester} ${item.course_name} (${item.course_id})`
+      if (!confirm(`[1/3] ${label} 과목을 삭제할까요?\n이 과목의 수강 등록, 과목-레포 연결, 채점 결과도 함께 삭제되며 되돌릴 수 없습니다.`)) {
+        return;
+      }
+      const typed = prompt(`[2/3] 삭제하려면 학수번호를 정확히 입력하세요.\n${item.course_id}`)
+      if (typed === null) return;
+      if (typed.trim() !== String(item.course_id)) {
+        alert('학수번호가 일치하지 않아 삭제를 취소했습니다.')
+        return;
+      }
+      if (!confirm(`[3/3] 마지막 확인입니다.\n${label} 과목을 정말 삭제합니다.`)) {
+        return;
+      }
+      this.pannelLoading = true
+      postCourseDelete(this.courseKey(item)).then(() => {
+        this.pannelLoading = false
+        this.$emit('courses-changed')
+      }).catch(error => {
+        this.pannelLoading = false
+        alert(`과목 삭제에 실패했습니다: ${error.response?.data?.message || error.message}`)
+      })
     },
     closeImportDialog() {
       this.showOverlay = false;
       this.clearAllMessages()
+      Object.keys(this.importItem).forEach(key => { this.importItem[key] = '' })
       this.selectedFile = null;
+      const fileInput = document.getElementById('file');
+      if (fileInput) fileInput.value = '';
       this.pannelLoading = false
-    },
-    yearandCommitSort(li) {
-      li.sort(function(a, b) {
-        // year 값이 없는 경우 -1로 설정
-        const yearA = a.year || -1;
-        const yearB = b.year || -1;
-
-        // year가 같은 경우 commit 값을 기준으로 정렬
-        if (yearA === yearB) {
-          return b.commit - a.commit;
-        }
-
-        // year를 기준으로 정렬
-        return yearB - yearA;
-      });
-      return li;
     },
   },
   mounted() {
-    this.posts = this.postss
-    this.currentPage = parseInt(this.$route.query.page) || 1;
-    this.slicingforall();
-  },
-  beforeMount() {
-    const query = this.$route.query;
-    const newQuery = { ...query };
-    let needsReplace = false;
-    if (!query.page) {
-      newQuery.page = 1;
-      needsReplace = true;
-    }
-
-    if (needsReplace) {
-      this.$router.replace({ path: this.$route.path, query: newQuery });
-    }
-    this.currentPage = parseInt(query.page) || 1;
+    this.changePageforAll(Number.parseInt(this.$route.query.page, 10) || 1);
   },
   watch: {
-    postss(to, from) {
-      this.posts = to;
-      this.slicingforall();
-      if (this.$route.query.page > this.totalPages) {
-        this.changePageforAll(this.totalPages);
-      }
+    searchField() {
+      this.changePageforAll(1);
     },
-    $route(to, from) {
-      this.currentPage = parseInt(to.query.page) || 1;
-      this.slicingforall();
+    totalPages() {
+      this.changePageforAll(this.currentPage);
     },
-    currentPage(to, from) {
-      this.slicingforall();
+    '$route.query.page'(next) {
+      this.changePageforAll(Number.parseInt(next, 10) || 1);
     },
   }
 };
 </script>
 
 <style scoped>
+.course-sort {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.course-sort:focus-visible { outline: 2px solid #910024; outline-offset: -1px; }
+.sort-indicator { opacity: 0.8; }
+
 .search-box {
   display: flex;
   align-items: center;
@@ -669,6 +763,25 @@ export default {
     height: 43px;
     vertical-align: middle;
   }
+  .row-actions .row-action-btn {
+    display: inline-block;
+    padding: 4px 10px;
+    margin: 0 2px;
+    border-radius: 6px;
+    border: 1px solid #CDCDCD;
+    font-size: 13px;
+    color: #616161;
+    cursor: pointer;
+    &:hover {
+      border-color: #F9D2D6;
+      background: #FFEAEC;
+      color: #CB385C;
+    }
+    &.delete:hover {
+      border-color: #CB385C;
+      color: #910024;
+    }
+  }
   .table-row {
     height: 70px;
     border-bottom: solid 1px #DCE2ED;
@@ -680,6 +793,10 @@ export default {
       text-overflow: ellipsis;
       overflow: hidden;
       white-space: nowrap;
+    }
+    & td.row-actions {
+      text-overflow: clip;
+      overflow: visible;
     }
   }
 }
@@ -806,6 +923,13 @@ export default {
     border-radius: 10px;
     background: #FFF;
     transform: rotate(0);
+    &.edit-pannel {
+      height: auto;
+      padding-bottom: 10px;
+      .pannel-body {
+        margin-top: 40px;
+      }
+    }
     .loader{
       position: fixed;
       top: 45%;
@@ -853,6 +977,13 @@ export default {
         &:nth-child(even) {
           margin-right: 50px;
           margin-left: auto;
+        }
+        .field-label {
+          display: block;
+          margin: -22px 0 4px 4px;
+          font-size: 13px;
+          font-weight: 600;
+          color: #616161;
         }
         .input-for-import {
           z-index: 1003;

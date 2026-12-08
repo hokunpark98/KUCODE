@@ -6,6 +6,7 @@ env = environ.Env()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FEATURE_LOOKUP_SNAPSHOT = env("FEATURE_LOOKUP_SNAPSHOT", default="")
+FEATURE_LOOKUP_LEIDEN_SNAPSHOT = env("FEATURE_LOOKUP_LEIDEN_SNAPSHOT", default="")
 
 SECRET_KEY = env("SECRET_KEY")
 

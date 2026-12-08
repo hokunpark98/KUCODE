@@ -86,6 +86,12 @@ const routes = [
     beforeEnter: authGuard
   },
   {
+    path: '/info/course-matching',
+    name: 'CourseMatching',
+    component: () => import('@/views/InformationComponents/CourseMatching.vue'),
+    beforeEnter: authGuard,
+  },
+  {
     path: '/info',
     name: 'Information',
     component: Information,

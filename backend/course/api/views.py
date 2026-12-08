@@ -6,6 +6,9 @@ from django.contrib.postgres.aggregates import ArrayAgg
 from django.db.models import F, Q, Sum, Count, Avg, FloatField, IntegerField, Prefetch
 from django.db.models.functions import Cast
 from django.conf import settings
+from django.db import connection, transaction
+from django.views.decorators.http import require_GET
+from course.matching import plan_from_db
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -14,6 +17,7 @@ from datetime import datetime
 from account.models import User,Student,Administration
 from course.models import Course, Course_registration, Course_project
 from course.services import (
+    default_course_repo_name,
     reconcile_repository_course_categories,
     repositories_matching_course_name,
 )
@@ -140,23 +144,81 @@ def course_read_db(request):
     except Exception as e:
         return JsonResponse({"status": "Error", "message": str(e)}, status=500)
 
+def _course_from_body(request):
+    """Parse a POST JSON body and return (body, course) for the course it identifies."""
+    body = json.loads(request.body.decode('utf-8') or '{}')
+    course = Course.objects.get(
+        course_id=str(body.get('course_id', '')).strip(),
+        year=int(body.get('year')),
+        semester=int(body.get('semester')),
+    )
+    return body, course
+
+
+@csrf_exempt
 def course_update_db(request):
+    if request.method != 'POST':
+        return JsonResponse({"status": "Error", "message": "POST method required"}, status=405)
     try:
+        body, course = _course_from_body(request)
+    except Course.DoesNotExist:
+        return JsonResponse({"status": "Error", "message": "Course does not exist"}, status=404)
+    except (TypeError, ValueError):
+        return JsonResponse({"status": "Error", "message": "course_id, year and semester are required"}, status=400)
+
+    try:
+        def text(key, default):
+            value = body.get(key)
+            return default if value is None else str(value).strip()
+
+        new_course_id = text('new_course_id', course.course_id)
+        try:
+            new_year = int(body.get('new_year', course.year))
+            new_semester = int(body.get('new_semester', course.semester))
+        except (TypeError, ValueError):
+            return JsonResponse({"status": "Error", "message": "Year and semester must be numbers"}, status=400)
+        name = text('name', course.name)
+        prof = text('prof', course.prof)
+        ta = text('ta', course.ta or '') or None
+
+        if not new_course_id or not name or not prof:
+            return JsonResponse({"status": "Error", "message": "Course ID, name and professor cannot be empty"}, status=400)
+        if Course.objects.filter(
+            course_id=new_course_id, year=new_year, semester=new_semester
+        ).exclude(pk=course.pk).exists():
+            return JsonResponse({"status": "Error", "message": "A course with the same course ID, year and semester already exists"}, status=409)
+
+        with transaction.atomic():
+            if (new_year, new_semester) != (course.year, course.semester):
+                Course_registration.objects.filter(course=course).update(course_year=new_year, course_semester=new_semester)
+                Course_project.objects.filter(course=course).update(course_year=new_year, course_semester=new_semester)
+            if (new_course_id, new_year, new_semester) != (course.course_id, course.year, course.semester):
+                course.course_repo_name = default_course_repo_name(new_course_id, new_year, new_semester)
+            course.course_id = new_course_id
+            course.year = new_year
+            course.semester = new_semester
+            course.name = name
+            course.prof = prof
+            course.ta = ta
+            course.save()
+
         return JsonResponse({"status": "OK", "message": "course record update successfully"})
     except Exception as e:
-        return JsonResponse({"status": "Error", "message": str(e)}, status=500)       
+        return JsonResponse({"status": "Error", "message": str(e)}, status=500)
 
+
+@csrf_exempt
 def course_delete_db(request):
+    if request.method != 'POST':
+        return JsonResponse({"status": "Error", "message": "POST method required"}, status=405)
     try:
-        course_id=request.GET.get('course_id')
-        year = request.GET.get('year')
-        semester = request.GET.get('semester')           
-        course = Course.objects.get(course_id=course_id, year=year, semester=semester)
-        course.delete()  # 사용자 객체를 삭제합니다.
+        _, course = _course_from_body(request)
+        course.delete()
         return JsonResponse({"status": "OK", "message": "course record deleted successfully"})
-    
-    except ObjectDoesNotExist:
-        return JsonResponse({"status": "Error", "message": f"Course '{course_id}' does not exist"}, status=404)    
+    except Course.DoesNotExist:
+        return JsonResponse({"status": "Error", "message": "Course does not exist"}, status=404)
+    except (TypeError, ValueError):
+        return JsonResponse({"status": "Error", "message": "course_id, year and semester are required"}, status=400)
     except Exception as e:
         return JsonResponse({"status": "Error", "message": str(e)}, status=500)
 
@@ -198,38 +260,51 @@ def course_registration_create_db(request):
         return JsonResponse({"status": "Error", "message": str(e)}, status=500)
 
     
+
 def course_project_update(request):
     try:
+        scope = None
+        if request.GET.get('year') or request.GET.get('semester'):
+            try:
+                scope = (int(request.GET.get('year', '')), int(request.GET.get('semester', '')))
+                if not (2000 <= scope[0] <= 2099 and scope[1] in {1, 2}):
+                    raise ValueError
+            except ValueError:
+                return JsonResponse({'message': '연도와 학기를 확인해 주세요.'}, status=400)
+        with transaction.atomic():
+            if connection.vendor == 'postgresql':
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_try_advisory_xact_lock(%s)", [8443262])
+                    if not cursor.fetchone()[0]:
+                        return JsonResponse({'status': 'Busy'}, status=409)
+            terms, _, additions, _ = plan_from_db(scope)
+            for course_pk, repo_id, repo_name in additions:
+                year, semester = terms[course_pk]
+                Course_project.objects.get_or_create(course_id=course_pk, course_year=year,
+                    course_semester=semester, repo_id=repo_id, defaults={'repo_name': (repo_name or '')[:100]})
+            category_sync = reconcile_repository_course_categories(
+                [repo_id for _, repo_id, _ in additions] if scope else None)
+        return JsonResponse({'status':'OK','course_links_added':len(additions),'category_sync':category_sync})
+    except Exception:
+        return JsonResponse({'status':'Error','message':'과목 저장소 연결을 완료하지 못했습니다.'}, status=500)
 
-        courses = Course.objects.all()
 
-        for course in courses:
-            repos = repositories_matching_course_name(course)
-
-            for repo in repos:
-                # 이미 해당 course_id, year, semester, repo_id를 가지는 레코드가 있는지 확인
-                if Course_project.objects.filter(course=course, course_year=course.year, course_semester=course.semester, repo_id=repo.id).exists():
-                    print(f"{repo.owner_github_id}'s {repo.name} Course projects already exists!")
-                    continue
-                
-                # 존재하지 않는다면 새로운 레코드 생성
-                Course_project.objects.create(  
-                    course=course,
-                    course_year=course.year,
-                    course_semester=course.semester,
-                    repo_id=repo.id,
-                    repo_name=repo.name
-                )
-                print(f"{repo.owner_github_id}'s {repo.name} has been created!")
-
-        category_sync = reconcile_repository_course_categories()
-        return JsonResponse({
-            "status": "OK",
-            "message": "course_project records and repository categories updated successfully",
-            "category_sync": category_sync,
-        })
-    except Exception as e:
-        return JsonResponse({"status": "Error", "message": str(e)}, status=500)
+@require_GET
+def course_matching_preview(request):
+    if not getattr(request, 'is_admin', False):
+        return JsonResponse({'status':'Error','message':'관리자 권한이 필요합니다.'}, status=403)
+    found = Course.objects.order_by('-year','-semester').values_list('year','semester').first()
+    if not found:
+        return JsonResponse({'courses': [], 'unmatched': 0, 'year': None, 'semester': None})
+    try:
+        year = int(request.GET.get('year') or found[0])
+        semester = int(request.GET.get('semester') or found[1])
+        if not (2000 <= year <= 2099 and semester in {1,2}):
+            raise ValueError
+    except ValueError:
+        return JsonResponse({'message':'연도와 학기를 확인해 주세요.'}, status=400)
+    _, rows, _, unmatched = plan_from_db((year, semester))
+    return JsonResponse({'year':year,'semester':semester,'courses':rows,'unmatched':unmatched})
 
 def course_year_search(request):
     try:

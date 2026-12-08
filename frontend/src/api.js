@@ -81,8 +81,20 @@ export function getCourseStudentInfo() {
   return ajax('/course/course_department_count', 'get');
 }
 
+export function getCourseMatchingPreview(params) {
+  return ajax('/course/matching-preview', 'get', { params });
+}
+
 export function postCourseUpload(formData) {
   return ajax('/account/student_excel_import', 'post', { data: formData, headers });
+}
+
+export function postCourseUpdate(data) {
+  return ajax('/course/course_update_db', 'post', { data });
+}
+
+export function postCourseDelete(data) {
+  return ajax('/course/course_delete_db', 'post', { data });
 }
 
 // Repo 관련

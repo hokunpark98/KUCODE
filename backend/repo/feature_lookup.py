@@ -8,8 +8,10 @@ from urllib.parse import quote, urlsplit
 
 
 DEFAULT_DICTIONARY = 'spec_hierarchical'
+LEIDEN_DICTIONARY = 'spec_leiden'
 DICTIONARIES = (
     DEFAULT_DICTIONARY,
+    LEIDEN_DICTIONARY,
     'spec_umap_hdbscan',
     'code_hierarchical',
     'code_umap_hdbscan',

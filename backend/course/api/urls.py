@@ -4,6 +4,7 @@ from . import views
 from account.api.views import HealthCheckAPIView
 
 urlpatterns = [
+    path("matching-preview", views.course_matching_preview, name="course_matching_preview"),
     path("healthcheck", HealthCheckAPIView.as_view(), name="healthcheck"),
 
  # DB CRUD for course

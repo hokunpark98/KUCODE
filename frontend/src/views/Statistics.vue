@@ -531,10 +531,9 @@ export default {
       if (this.coursePosts.length === 0) {
         getCourseReadMinMaxAvg().then(res => {
           this.coursePosts = this.coursePreprocessingTableData(res.data)
-          this.courseFilteredPosts = this.coursePosts
-          this.courseFiltering(this.coursePosts)
-          this.courseFilteredPostsforCourseName = this.coursePosts
           this.coursePosts = this.yearSort(this.coursePosts)
+          this.courseFiltering(this.coursePosts)
+          this.courseFilteredPosts = this.combineFilterDataforCourse()
         })
       }
 
@@ -1038,28 +1037,11 @@ export default {
         this.selectedCourseNameItemsforCourse.push(course_id);
       }
 
-      if (this.selectedCourseNameItemsforCourse.length === 0) {
-        this.courseFilteredPostsforCourseName = this.coursePost;
-      } else {
-        this.courseFilteredPostsforCourseName = this.coursePosts.filter(item => this.selectedCourseNameItemsforCourse.includes(item.course_id));
-      }
-
       this.courseFilteredPosts = this.combineFilterDataforCourse();
     },
     combineFilterDataforCourse() {
-      if (this.selectedCourseNameItemsforCourse.length === 0) {
-        return this.coursePosts;                                     // 필터 미선택 시 전체 반환
-      }
-      const allData = [this.courseFilteredPostsforCourseName];
-
-      let common = allData[0];
-
-      for (let i = 1; i < allData.length; i++) {
-        common = common.filter(item1 =>
-          allData[i].some(item2 => item1.year === item2.year && item1.semester === item2.semester && item1.course_id === item2.course_id)
-        );
-      }
-      return common;
+      if (this.selectedCourseNameItemsforCourse.length === 0) return [];
+      return this.coursePosts.filter(item => this.selectedCourseNameItemsforCourse.includes(item.course_id));
     },
     resetFilterforCourse() {
       this.selectedYearItemsforCourse = []

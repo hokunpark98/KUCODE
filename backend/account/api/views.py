@@ -12,10 +12,14 @@ from rest_framework import status
 from account.models import User,Student
 from login.models import Student as LoginStudent
 from course.models import Course, Course_registration, Course_project
+from course.services import default_course_repo_name
+from course.matching import filename_identity, normalized_code
+from account.course_workbook import text_cell, workbook_rows
 from repo.models import Repo_commit, Repo_pr ,Repo_issue, Repository,Repo_contributor
 from django.db.models import F, Sum, Count, Prefetch
 from openpyxl import load_workbook
 from django.db.models import Q
+from django.db import transaction
 from datetime import datetime
 import openpyxl
 from openpyxl.styles import Font
@@ -33,8 +37,27 @@ import subprocess
 RECENT_COURSES_ORDER = "recent_courses"
 
 
+def get_crawling_course_filter(request):
+    """Optional ?course_year=&course_semester=&course_id=A,B filter limiting a crawl to enrolled students."""
+    filters = {}
+    if request.GET.get("course_year"):
+        filters["course_year"] = int(request.GET["course_year"])
+    if request.GET.get("course_semester"):
+        filters["course_semester"] = int(request.GET["course_semester"])
+    course_ids = [c.strip() for c in request.GET.get("course_id", "").split(",") if c.strip()]
+    if course_ids:
+        filters["course__course_id__in"] = course_ids
+    return filters
+
+
 def get_students_for_crawling(request, reverse_default=False):
-    students = list(Student.objects.all())
+    students = Student.objects.all()
+    course_filter = get_crawling_course_filter(request)
+    if course_filter:
+        students = students.filter(
+            id__in=Course_registration.objects.filter(**course_filter).values("student_id")
+        )
+    students = list(students)
     if request.GET.get("student_order") != RECENT_COURSES_ORDER:
         return students[::-1] if reverse_default else students
 
@@ -189,108 +212,66 @@ def student_delete_db(request):
 # Frontend Function
 # ========================================
 # ------------Excel import --------------#
+
 @csrf_exempt
 def student_excel_import(request):
+    if request.method != 'POST':
+        return JsonResponse({'status': 'Error', 'message': 'POST 요청이 필요합니다.'}, status=405)
+    file = request.FILES.get('file')
+    if not file or not file.name.lower().endswith('.xlsx'):
+        return JsonResponse({'status': 'Error', 'message': '.xlsx 파일이 필요합니다.'}, status=400)
+    raw = request.POST.get('raw_file') == '1'
     try:
-        # Get the file from the request
-        file = request.FILES['file']
-        print("file received!")
-        # Check if the file is of type .xlsx
-        if not file.name.endswith('.xlsx'):
-            return JsonResponse({"status": "Error", "message": "File type is not supported"}, status=400)
-        
-        # Read the Excel file into a DataFrame
-        df = pd.read_excel(file, header=None)  # Treat the first row as data, automatically assign column names
-        print(df)
-        course_id = str(df.iloc[0, 0])
-        year = int(df.iloc[0, 1])
-        semester = int(df.iloc[0,2])
-
-        if not course_id  or not year  or not semester :
-            return JsonResponse({"status": "Error", "message": "Course information has to be included"}, status=400)
-
-        if Course.objects.filter(course_id=course_id,year=year,semester=semester).exists():
-            print("The course already exists.!!!")
-        else:
-            course = Course.objects.create(
-            course_id = df.iloc[0, 0],
-            year = int(df.iloc[0, 1]),
-            semester = int(df.iloc[0,2]),
-            name=df.iloc[0,3],
-            prof=df.iloc[0,4],
-            ta=df.iloc[0,5],
-            student_count = len(df) -1, 
-            course_repo_name = str(year)+str(semester)+course_id
+        df = pd.read_excel(file, header=None, dtype=object, engine='openpyxl')
+        if df.empty:
+            raise ValueError('파일이 비어 있습니다.')
+        if raw:
+            course_id, year, semester, name, prof, ta = (
+                request.POST.get(k, '').strip() for k in ('course_id','year','semester','name','prof','ta')
             )
-
-        course = Course.objects.get(course_id=course_id,year=year,semester=semester)
-        missing_list =[]        
-
-        for index, row in df.iloc[1:].iterrows():
-            # Check for missing values for required parameters
-            
-            if pd.isnull(row[0]) or pd.isnull(row[1]) or pd.isnull(row[2]):
-                print(f"Student with id {row[0]} has missing values")   
-                missing_list.append(str(row[0]))
-                continue
-            
-            row[0] = str(row[0])  # Convert the first column to string format
-
-            
-            # Check if the student already exists
-            # if Student.objects.filter(id=row[0]).exists():
-            #     print(f"Student with id {row[0]} already exists")
-            # github id가 null인 채로 DB에 학생 정보가 저장되는 경우가 있어서 아래 코드로 수정
-
-            # github id가 None 혹은 ''인데 학생정보가 db에 있는 경우 github id를 업데이트
-            if Student.objects.filter(id=row[0]).exists():
-                print(f"Student with id {row[0]} already exists")
-                student = Student.objects.get(id=row[0])
-                if not student.github_id and row[2]:
-                    student.github_id = row[2]
-                    student.save()
-                    print(f"Student with id {row[0]} github_id has been updated!")
-            
-            else:
-                # print student details for debugging
-                print(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7])
-
-                # Create a new Student object
-                Student.objects.create(
-                    id=row[0],
-                    name=row[1],
-                    github_id=row[2],
-                    department=row[3],
-                    double_major=row[4],
-                    college=row[5],
-                    primary_email=row[6],
-                    secondary_email=row[7]
-                )
-                print(f"{row[0]} Student has been created! ")
-
-            student = Student.objects.get(id=row[0])
-            
-            if Course_registration.objects.filter(course=course,student=student,course_year=course.year,course_semester=course.semester).exists():
-                print(f"{course.name}-{student.name} has been already registered")
-
-            else:   # Course_registration 채우기
-                Course_registration.objects.create(
-                    course=course,
-                    course_year=year,
-                    course_semester=semester,
-                    student=student
-                  )
-                print(f"{course.name}-{student.name} has been registered!")
-
-
-        if len(missing_list) >= 1:
-            return JsonResponse({"status": "Error", "message": "Missing values for some students", "missing_students": missing_list}, status=400)        
-        else :
-            return JsonResponse({"status": "OK", "message": "Student record has been imported successfully"})
-    
-    except Exception as e:
-        print(str(e))
-        return JsonResponse({"status": "Error", "message": str(e)}, status=500)
+            start = 0
+        else:
+            if df.shape[1] < 6:
+                raise ValueError('첫 행의 과목 정보가 없거나 불완전합니다.')
+            course_id, year, semester, name, prof, ta = (text_cell(v) for v in df.iloc[0, :6])
+            start = 1
+        course_id = normalized_code(course_id)
+        year, semester = int(year), int(semester)
+        if not course_id or not (2000 <= year <= 2099) or semester not in {1,2}:
+            raise ValueError('학수번호(분반 포함), 연도, 학기를 확인해 주세요.')
+        suggested = filename_identity(file.name)
+        if suggested and suggested != (year, semester, course_id):
+            raise ValueError('파일명의 학기·분반과 입력한 학기·분반이 다릅니다.')
+        students, missing = workbook_rows(df, start=start, raw=raw)
+        with transaction.atomic():
+            existing = Course.objects.filter(course_id=course_id, year=year, semester=semester).first()
+            if existing is None and (not name or not prof):
+                raise ValueError('새 과목에는 과목명과 교수명이 필요합니다.')
+            course, created = Course.objects.get_or_create(course_id=course_id, year=year, semester=semester, defaults={
+                'name': name, 'prof': prof, 'ta': ta or None,
+                'course_repo_name': default_course_repo_name(course_id, year, semester),
+            })
+            new_count, conflicts = 0, 0
+            for item in students:
+                student, _ = Student.objects.get_or_create(pk=item['id'], defaults={k:v for k,v in item.items() if k != 'id'})
+                if not student.github_id:
+                    student.github_id = item['github_id']
+                    student.save(update_fields=['github_id'])
+                elif student.github_id.casefold() != item['github_id'].casefold():
+                    conflicts += 1
+                    continue
+                _, registered = Course_registration.objects.get_or_create(
+                    course=course, course_year=year, course_semester=semester, student=student)
+                new_count += int(registered)
+            course.student_count = Course_registration.objects.filter(
+                course=course, course_year=year, course_semester=semester).count()
+            course.save(update_fields=['student_count'])
+        return JsonResponse({'status': 'OK', 'course_created': created, 'registered_count': new_count,
+                             'student_count': course.student_count, 'missing_rows': missing, 'conflicts': conflicts})
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({'status': 'Error', 'message': str(exc)}, status=400)
+    except Exception:
+        return JsonResponse({'status': 'Error', 'message': '엑셀 파일을 읽거나 등록하지 못했습니다.'}, status=500)
 # ---------------------------------------------
 
 # ------------Student's course_reated info --------------#

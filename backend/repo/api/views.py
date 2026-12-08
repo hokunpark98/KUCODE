@@ -29,7 +29,7 @@ from repo.models import (
     StudentRepositoryTag,
 )
 from account.models import Student
-from account.api.views import get_students_for_crawling
+from account.api.views import get_crawling_course_filter, get_students_for_crawling
 from login.models import Student as LoginStudent
 from course.models import Course, Course_project, Course_registration
 from course.services import reconcile_repository_course_categories
@@ -49,7 +49,11 @@ load_dotenv("~/KUCODE/.env")
 
 
 def get_repositories_for_crawling(request):
-    repositories = list(Repository.objects.all())
+    repositories = Repository.objects.all()
+    if get_crawling_course_filter(request):
+        github_ids = [s.github_id for s in get_students_for_crawling(request) if s.github_id]
+        repositories = repositories.filter(owner_github_id__in=github_ids)
+    repositories = list(repositories)
     if request.GET.get("student_order") != "recent_courses":
         return repositories
 

@@ -10,7 +10,7 @@
       <div class="menu">
         <router-link v-bind:to="'/statistics/department'" class="default-router plan-text" append>학과별</router-link>
       </div>
-      <div class="export-and-toggle">
+      <div v-if="posts.length" class="export-and-toggle">
         <button class="export-button" @click="exportToExcel">
           내보내기
         </button>      
@@ -39,7 +39,7 @@
       </div>
     </div>
     <div class="navigation_underline"></div>
-    <div class="contents-box">
+    <div v-if="posts.length" class="contents-box">
       <transition name="slide-fade" mode="out-in">
         <div v-if="!showTable" class="table">
           <div class="course-title">{{title}}</div>
@@ -49,11 +49,14 @@
               <div class="sub-table">
                 <table>
                   <thead class="table-header-wrapper">
+                    <tr><th scope="col" class="course-term">개설학기</th>
                     <th>학수번호</th>
                     <th>합계</th>
+                    </tr>
                   </thead>
                   <tbody class="table-body-wrapper">
-                    <tr v-for="(item, index) in posts" :key="item[0]">
+                    <tr v-for="item in posts" :key="`${item.year}-${item.semester}-${item.course_id}`">
+                      <td class="course-term">{{ formatTerm(item) }}</td>
                       <td :title="item.course_id">{{ item.course_id }}</td>
                       <td :title="item.students">{{item.students}}</td>
                     </tr>
@@ -66,13 +69,16 @@
               <div class="sub-table">
                 <table>
                   <thead class="table-header-wrapper">
+                    <tr><th scope="col" class="course-term">개설학기</th>
                     <th>합계</th>
                     <th>최솟값</th>
                     <th>최댓값</th>
                     <th>평균</th>
+                    </tr>
                   </thead>
                   <tbody class="table-body-wrapper">
-                    <tr v-for="(item, index) in posts" :key="item[0]">
+                    <tr v-for="item in posts" :key="`${item.year}-${item.semester}-${item.course_id}`">
+                      <td class="course-term">{{ formatTerm(item) }}</td>
                       <td :title="item.students">{{item.num_repos}}</td>
                       <td :title="item.students">{{item.num_repos_min}}</td>
                       <td :title="item.students">{{item.num_repos_max}}</td>
@@ -88,13 +94,16 @@
               <div class="sub-table">
                 <table>
                   <thead class="table-header-wrapper">
+                    <tr><th scope="col" class="course-term">개설학기</th>
                     <th>합계</th>
                     <th>최솟값</th>
                     <th>최댓값</th>
                     <th>평균</th>
+                    </tr>
                   </thead>
                   <tbody class="table-body-wrapper">
-                    <tr v-for="(item, index) in posts" :key="item[0]">
+                    <tr v-for="item in posts" :key="`${item.year}-${item.semester}-${item.course_id}`">
+                      <td class="course-term">{{ formatTerm(item) }}</td>
                       <td :title="item.students">{{item.commit}}</td>
                       <td :title="item.students">{{item.commit_min}}</td>
                       <td :title="item.students">{{item.commit_max}}</td>
@@ -109,13 +118,16 @@
               <div class="sub-table">
                 <table>
                   <thead class="table-header-wrapper">
+                    <tr><th scope="col" class="course-term">개설학기</th>
                     <th>합계</th>
                     <th>최솟값</th>
                     <th>최댓값</th>
                     <th>평균</th>
+                    </tr>
                   </thead>
                   <tbody class="table-body-wrapper">
-                    <tr v-for="(item, index) in posts" :key="item[0]">
+                    <tr v-for="item in posts" :key="`${item.year}-${item.semester}-${item.course_id}`">
+                      <td class="course-term">{{ formatTerm(item) }}</td>
                       <td :title="item.students">{{item.issue}}</td>
                       <td :title="item.students">{{item.issue_min}}</td>
                       <td :title="item.students">{{item.issue_max}}</td>
@@ -131,13 +143,16 @@
               <div class="sub-table">
                 <table>
                   <thead class="table-header-wrapper">
+                    <tr><th scope="col" class="course-term">개설학기</th>
                     <th>합계</th>
                     <th>최솟값</th>
                     <th>최댓값</th>
                     <th>평균</th>
+                    </tr>
                   </thead>
                   <tbody class="table-body-wrapper">
-                    <tr v-for="(item, index) in posts" :key="item[0]">
+                    <tr v-for="item in posts" :key="`${item.year}-${item.semester}-${item.course_id}`">
+                      <td class="course-term">{{ formatTerm(item) }}</td>
                       <td :title="item.students">{{item.pr}}</td>
                       <td :title="item.students">{{item.pr_min}}</td>
                       <td :title="item.students">{{item.pr_max}}</td>
@@ -152,13 +167,16 @@
               <div class="sub-table">
                 <table>
                   <thead class="table-header-wrapper">
+                    <tr><th scope="col" class="course-term">개설학기</th>
                     <th>합계</th>
                     <th>최솟값</th>
                     <th>최댓값</th>
                     <th>평균</th>
+                    </tr>
                   </thead>
                   <tbody class="table-body-wrapper">
-                    <tr v-for="(item, index) in posts" :key="item[0]">
+                    <tr v-for="item in posts" :key="`${item.year}-${item.semester}-${item.course_id}`">
+                      <td class="course-term">{{ formatTerm(item) }}</td>
                       <td :title="item.students">{{item.star}}</td>
                       <td :title="item.students">{{item.star_min}}</td>
                       <td :title="item.students">{{item.star_max}}</td>
@@ -309,6 +327,10 @@ export default {
     },
   },
   methods: {
+    formatTerm(item) {
+      const year = Number(item.year);
+      return year > 0 && item.semester ? year + '-' + item.semester : '기타';
+    },
     toggle() {
       this.showTable = !this.showTable;
     },
@@ -349,7 +371,7 @@ export default {
     },
     getExportData() {
       return this.posts.map(item => {
-        const rowData = { '학수번호': item.course_id };
+        const rowData = { '개설학기': this.formatTerm(item), '학수번호': item.course_id };
 
         if (!this.showTable) {
           rowData['과목명'] = item.course_name;
@@ -373,6 +395,7 @@ export default {
   },
   mounted() {
     this.posts = this.course;
+    this.course_id = this.posts[0]?.course_id ?? '';
     this.renamedTitle();
   },
   watch: {

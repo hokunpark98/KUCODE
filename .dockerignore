@@ -168,3 +168,9 @@ cython_debug/
 **/runtime.env
 *.npy
 *.npz
+
+
+# sourceCodeProfiling 작업 데이터 (클론 저장소 수십 GB)
+sourceCodeProfiling/data/
+sourceCodeProfiling/.venv/
+sourceCodeProfiling/.secrets.env

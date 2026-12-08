@@ -4,6 +4,11 @@ from course.models import Course_project
 from repo.models import Repository
 
 
+def default_course_repo_name(course_id, year, semester):
+    """GitHub repo naming token, e.g. COSE341-01 / 2026 / 2 -> 262RCOSE34101."""
+    return f"{str(year)[-2:]}{semester}R{course_id.replace('-', '')}"
+
+
 def repositories_matching_course_name(course):
     """Find repositories containing the course's complete naming token."""
     course_repo_name = (course.course_repo_name or "").strip()

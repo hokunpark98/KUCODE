@@ -8,7 +8,7 @@ from django.views.decorators.http import require_GET
 
 from account.models import Student
 from login.models import Role
-from repo.feature_lookup import DEFAULT_DICTIONARY, DICTIONARIES, LookupFailure, load_snapshot
+from repo.feature_lookup import DEFAULT_DICTIONARY, DICTIONARIES, LEIDEN_DICTIONARY, LookupFailure, load_snapshot
 from repo.models import Repo_contributor, Repository
 
 
@@ -69,7 +69,9 @@ def lookup(request):
     if scope == 'contributed' and not student_id:
         raise LookupFailure(400, 'missing_student', '기여 조회에는 학생 ID가 필요합니다.')
 
-    dictionary = request.GET.get('dictionary') or DEFAULT_DICTIONARY
+    leiden_snapshot = settings.FEATURE_LOOKUP_LEIDEN_SNAPSHOT
+    default_dictionary = LEIDEN_DICTIONARY if leiden_snapshot else DEFAULT_DICTIONARY
+    dictionary = request.GET.get('dictionary') or default_dictionary
     if dictionary not in DICTIONARIES:
         raise LookupFailure(400, 'invalid_dictionary', '지원하는 기능 사전 이름을 지정하세요.')
     limit, offset = read_page(request.GET)
@@ -80,7 +82,7 @@ def lookup(request):
         if repository is None or (member.role == Role.STUDENT and not student_can_view_repository(student_id, repository)):
             raise LookupFailure(404, 'repository_not_found', '조회할 수 있는 레포를 찾을 수 없습니다.')
 
-    snapshot_path = settings.FEATURE_LOOKUP_SNAPSHOT
+    snapshot_path = leiden_snapshot if dictionary == LEIDEN_DICTIONARY else settings.FEATURE_LOOKUP_SNAPSHOT
     if not snapshot_path:
         raise LookupFailure(503, 'snapshot_unavailable', '기능 분석 데이터가 아직 연결되지 않았습니다.')
     try:

@@ -1,0 +1,9 @@
+openai==3.46.0
+psycopg[binary]==3.3.8
+pydantic==2.14.3
+python-dotenv==1.2.4
+# C# 문법(언어 버전 15)을 읽으려면 tree-sitter 0.25 이상이 필요하고,
+# 이 서버(glibc 2.31)용 사전 빌드 패키지는 language-pack 0.9.x까지만 있다.
+tree-sitter==0.26.0
+tree-sitter-language-pack==0.9.0
+jsonschema==4.26.0

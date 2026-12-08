@@ -197,7 +197,7 @@ E-Profile → 나의 프로젝트 → Repository 이름을 누르면 `frontend/s
 
 다른 E-Profile 요청과 같은 Firebase ID 토큰을 `Authorization: Bearer <token>`으로 보내세요. 학생은 본인 데이터와 소유 또는 기여가 확인된 저장소를 조회할 수 있습니다. 관리자는 저장소 전체나 지정 학생의 기여를 조회할 수 있습니다. 팀 저장소가 대표 코드베이스로 묶인 경우 근거 링크는 분석 시점의 대표 저장소와 커밋을 가리킵니다.
 
-기능은 `features`, 원본 파일·행 범위·코드 링크는 `features[].evidence`에 있습니다. `summary`에는 배정·미배정 건수가 있고, `unassigned`에는 사전에 배정되지 않은 코드블록이 있습니다. `dictionary` 기본값은 `spec_hierarchical`이고 `spec_umap_hdbscan`, `code_hierarchical`, `code_umap_hdbscan`도 선택할 수 있습니다. `limit`은 기본 50, 최대 100이며 `offset`으로 기능 목록을 넘깁니다. 기능 사전의 상태와 각 항목의 검토 표시도 응답에 포함됩니다.
+기능은 `features`, 원본 파일·행 범위·코드 링크는 `features[].evidence`에 있습니다. `summary`에는 배정·미배정 건수가 있고, `unassigned`에는 사전에 배정되지 않은 코드블록이 있습니다. Leiden 스냅샷을 연결하면 `dictionary` 기본값은 `spec_leiden`이고, 기본 스냅샷만 연결하면 `spec_hierarchical`입니다. 기본 스냅샷에서 `spec_umap_hdbscan`, `code_hierarchical`, `code_umap_hdbscan`도 선택할 수 있습니다. `limit`은 기본 50, 최대 100이며 `offset`으로 기능 목록을 넘깁니다. 기능 사전의 상태와 각 항목의 검토 표시도 응답에 포함됩니다.
 
 `404 repository_not_analyzed`는 해당 레포의 분석 결과가 아직 없다는 뜻입니다. 분석 스냅샷을 연결하지 않았거나 읽을 수 없으면 `503 snapshot_unavailable`을 반환합니다.
 
@@ -212,6 +212,8 @@ docker compose -p kucode-staging -f staging.yml \
 ```
 
 모달 화면도 배포할 때는 같은 Compose 구성으로 `nginx` 서비스 이미지를 빌드하고 갱신합니다.
+
+8443 개발 환경에서는 `local.yml`에 `compose/staging/feature-lookup.yml`을 함께 적용해 기본 스냅샷을 연결합니다. Leiden 사전도 사용하려면 `LEIDEN_RELEASE`를 서버에서 `leiden.json`이 있는 디렉터리로 지정하고 `compose/feature-lookup-leiden.yml`을 추가합니다. 두 파일은 백엔드에 읽기 전용으로 마운트됩니다.
 
 Django는 `FEATURE_LOOKUP_SNAPSHOT`이 가리키는 파일을 프로세스에서 읽습니다. 새 스냅샷으로 교체할 때는 마운트를 포함한 위 Compose 구성으로 백엔드 컨테이너를 다시 생성합니다. 스냅샷, 벡터 배열, 실험 산출물, SSH 설정과 자격증명은 Git 및 이미지 밖의 서버 파일로 관리합니다.
 
